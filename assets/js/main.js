@@ -126,6 +126,62 @@
     el.textContent = String(new Date().getFullYear());
   });
 })();
+
+/* ============================================
+   机械臂 3D 拖拽交互
+   ============================================ */
+(function initVibeStage() {
+  const stage = document.getElementById('vibe-stage');
+  const img = document.getElementById('vibe-img');
+  if (!stage || !img) return;
+
+  let isDragging = false;
+  let startX = 0;
+  let currentRotate = 0;
+
+  stage.addEventListener('mousedown', (e) => {
+    isDragging = true;
+    startX = e.clientX;
+    img.style.transition = 'none'; // 拖拽时取消过渡，实现跟手
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    const dx = e.clientX - startX;
+    currentRotate = dx * 0.2; // 控制旋转灵敏度
+    // 限制旋转角度在 -25 到 25 度之间
+    currentRotate = Math.max(-25, Math.min(25, currentRotate)); 
+    img.style.transform = `perspective(1000px) rotateY(${currentRotate}deg)`;
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!isDragging) return;
+    isDragging = false;
+    // 松手后平滑回正
+    img.style.transition = 'transform 0.6s cubic-bezier(0.16, 1, 0.3, 1)';
+    img.style.transform = `perspective(1000px) rotateY(0deg)`;
+  });
+
+  // 移动端触屏支持
+  stage.addEventListener('touchstart', (e) => {
+    isDragging = true;
+    startX = e.touches[0].clientX;
+    img.style.transition = 'none';
+  });
+  window.addEventListener('touchmove', (e) => {
+    if (!isDragging) return;
+    const dx = e.touches[0].clientX - startX;
+    currentRotate = Math.max(-25, Math.min(25, dx * 0.2));
+    img.style.transform = `perspective(1000px) rotateY(${currentRotate}deg)`;
+  });
+  window.addEventListener('touchend', () => {
+    if (!isDragging) return;
+    isDragging = false;
+    img.style.transition = 'transform 0.6s cubic-bezier(0.16, 1, 0.3, 1)';
+    img.style.transform = `perspective(1000px) rotateY(0deg)`;
+  });
+})();
+
 /* ============================================
    Hero 轻量视差
    ============================================ */
@@ -213,3 +269,128 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 });
+
+/* ============================================
+   开场动画 · 明日方舟式 HUD
+   仅在首页且 <html class="intro-pending"> 时运行；
+   每个会话一次，?intro=1 强制重播，?intro=0 关闭。
+   ============================================ */
+(function () {
+  var root = document.documentElement;
+  var intro = document.getElementById("intro");
+  if (!intro || !root.classList.contains("intro-pending")) return;
+
+  var typeEl = document.getElementById("intro-type");
+  var statusEl = document.getElementById("intro-status");
+  var statusCn = document.getElementById("intro-status-cn");
+  var pctEl = document.getElementById("intro-pct");
+  var segments = Array.prototype.slice.call(document.querySelectorAll("#intro-segments i"));
+  var skip = document.getElementById("intro-skip");
+
+  var timers = [];
+  var frame = 0;
+  var finished = false;
+
+  function later(fn, ms) {
+    var id = window.setTimeout(fn, ms);
+    timers.push(id);
+    return id;
+  }
+
+  function clearTimers() {
+    timers.forEach(function (id) { window.clearTimeout(id); });
+    timers = [];
+    cancelAnimationFrame(frame);
+  }
+
+  function remember() {
+    try { sessionStorage.setItem("robotic-intro-seen", "1"); } catch (e) {}
+  }
+
+  function dismiss() {
+    root.classList.remove("intro-pending");
+    intro.style.display = "none";
+    if (intro.parentNode) intro.parentNode.removeChild(intro);
+  }
+
+  function finish(instant) {
+    if (finished) return;
+    finished = true;
+    remember();
+    clearTimers();
+    if (instant) { dismiss(); return; }
+    intro.classList.add("is-flashing");
+    later(function () {
+      intro.classList.add("is-leaving");
+      later(dismiss, 400);
+    }, 80);
+  }
+
+  /* 打字机 */
+  var typeText = "SCUT · ROBOTIC LABORATORY";
+  var typeIndex = 0;
+
+  later(function type() {
+    if (finished) return;
+    typeIndex += 1;
+    typeEl.textContent = typeText.slice(0, typeIndex);
+    if (typeIndex < typeText.length) later(type, 28);
+  }, 400);
+
+  /* 分段进度 */
+  var steps = [
+    [0, "INITIALIZING", "初始化"],
+    [28, "CALIBRATING", "校准中"],
+    [62, "LOADING MODULES", "加载模块"],
+    [95, "ACCESS GRANTED", "访问许可"]
+  ];
+  var duration = 1050;
+  var startedAt = 0;
+
+  function draw(now) {
+    if (finished) return;
+    if (!startedAt) startedAt = now;
+
+    var t = Math.min((now - startedAt) / duration, 1);
+    var eased = 1 - Math.pow(1 - t, 2.4);
+    var value = Math.round(eased * 100);
+
+    segments.forEach(function (seg, i) {
+      seg.classList.toggle("is-on", value >= (i + 1) * 10);
+    });
+    pctEl.textContent = ("00" + value).slice(-3);
+
+    var current = steps[0];
+    for (var i = 0; i < steps.length; i += 1) {
+      if (value >= steps[i][0]) current = steps[i];
+    }
+    if (statusEl.textContent !== current[1]) {
+      statusEl.textContent = current[1];
+      statusCn.textContent = current[2];
+    }
+
+    if (t < 1) {
+      frame = requestAnimationFrame(draw);
+    } else {
+      later(function () { intro.classList.add("is-scanning"); }, 60);
+      later(function () { intro.classList.add("is-glitching"); }, 120);
+      later(function () { intro.classList.remove("is-glitching"); }, 205);
+      later(function () { finish(false); }, 240);
+    }
+  }
+
+  later(function () { frame = requestAnimationFrame(draw); }, 550);
+
+  skip.addEventListener("click", function () { finish(true); });
+
+  document.addEventListener("keydown", function (e) {
+    if (finished) return;
+    if (e.key === "Escape" || e.key === "Enter") {
+      e.preventDefault();
+      finish(true);
+    }
+  });
+
+  /* 保险：异常时最多 3 秒也一定结束 */
+  window.setTimeout(function () { if (!finished) finish(true); }, 3000);
+})();
